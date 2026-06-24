@@ -9,6 +9,8 @@ pub struct ReadDir<C: ClientState> {
 }
 
 impl<C: ClientState> ReadDir<C> {
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub fn new(
         read_dir_state: C::ReadDirState,
         results_list: Vec<Result<DirEntry<C>>>,
@@ -19,6 +21,7 @@ impl<C: ClientState> ReadDir<C> {
         }
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument(infer))]
     pub fn read_children_specs(&self) -> impl Iterator<Item = ReadDirSpec<C>> + '_ {
         self.results_list.iter().filter_map(move |each| {
             each.as_ref()
@@ -27,6 +30,7 @@ impl<C: ClientState> ReadDir<C> {
         })
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub fn ordered_read_children_specs(
         &self,
         index_path: &IndexPath,

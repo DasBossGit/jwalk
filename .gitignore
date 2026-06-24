@@ -1,11 +1,16 @@
 # Rust build artifacts
 /target
+/target_ra
+.vscode
 
 # Benchmark assets (large files, regenerate with benchmark setup)
 /benches/assets/linux_checkout
 
 # Lock file (not committed for libraries)
 Cargo.lock
+tests
+benches
+examples
 
 # Generated test fixtures - archives and extracted platform-specific contents
 tests/fixtures/generated-archives/

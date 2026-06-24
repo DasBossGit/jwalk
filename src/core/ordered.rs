@@ -9,6 +9,7 @@ pub struct Ordered<T> {
 }
 
 impl<T> Ordered<T> {
+    #[inline(always)]
     pub fn new(value: T, index_path: IndexPath, child_count: usize) -> Ordered<T> {
         Ordered {
             value,
@@ -19,6 +20,8 @@ impl<T> Ordered<T> {
 }
 
 impl<T> PartialEq for Ordered<T> {
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn eq(&self, o: &Self) -> bool {
         self.index_path.eq(&o.index_path)
     }
@@ -27,12 +30,15 @@ impl<T> PartialEq for Ordered<T> {
 impl<T> Eq for Ordered<T> {}
 
 impl<T> PartialOrd for Ordered<T> {
+    #[inline(always)]
     fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
         Some(self.index_path.cmp(&o.index_path))
     }
 }
 
 impl<T> Ord for Ordered<T> {
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn cmp(&self, o: &Self) -> Ordering {
         self.index_path.cmp(&o.index_path)
     }

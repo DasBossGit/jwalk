@@ -44,6 +44,8 @@ enum ErrorInner {
 }
 
 impl Error {
+    #[inline]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Returns the path associated with this error if one exists.
     ///
     /// For example, if an error occurred while opening a directory handle,
@@ -62,6 +64,8 @@ impl Error {
         }
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Returns the path at which a cycle was detected.
     ///
     /// If no cycle was detected, [`None`] is returned.
@@ -81,6 +85,8 @@ impl Error {
         }
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Returns the depth at which this error occurred relative to the root.
     ///
     /// The smallest depth is `0` and always corresponds to the path given to
@@ -93,6 +99,8 @@ impl Error {
         self.depth
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Inspect the original [`io::Error`] if there is one.
     ///
     /// [`None`] is returned if the [`Error`] doesn't correspond to an
@@ -158,6 +166,8 @@ impl Error {
         }
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Returns true if this error is due to a busy thread-pool that prevented its effective use.
     ///
     /// Note that business detection is timeout based, and we don't know if it would have been a deadlock or not.
@@ -165,6 +175,8 @@ impl Error {
         matches!(self.inner, ErrorInner::ThreadpoolBusy)
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Similar to [`io_error`] except consumes self to convert to the original
     /// [`io::Error`] if one exists.
     ///
@@ -177,12 +189,17 @@ impl Error {
         }
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn busy() -> Self {
         Error {
             depth: 0,
             inner: ErrorInner::ThreadpoolBusy,
         }
     }
+
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn from_path(depth: usize, pb: PathBuf, err: io::Error) -> Self {
         Error {
             depth,
@@ -193,6 +210,8 @@ impl Error {
         }
     }
 
+    #[inline]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn from_entry<C: ClientState>(dent: &DirEntry<C>, err: io::Error) -> Self {
         Error {
             depth: dent.depth(),
@@ -203,6 +222,8 @@ impl Error {
         }
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn from_io(depth: usize, err: io::Error) -> Self {
         Error {
             depth,
@@ -210,6 +231,8 @@ impl Error {
         }
     }
 
+    #[inline]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn from_loop(depth: usize, ancestor: &Path, child: &Path) -> Self {
         Error {
             depth,
@@ -222,6 +245,8 @@ impl Error {
 }
 
 impl error::Error for Error {
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn source(&self) -> Option<&(dyn error::Error + 'static)> {
         match self.inner {
             ErrorInner::Io { ref err, .. } => Some(err),
@@ -229,6 +254,7 @@ impl error::Error for Error {
         }
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     #[allow(deprecated)]
     fn description(&self) -> &str {
         match self.inner {
@@ -238,12 +264,15 @@ impl error::Error for Error {
         }
     }
 
+    #[inline]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn cause(&self) -> Option<&dyn error::Error> {
         self.source()
     }
 }
 
 impl fmt::Display for Error {
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.inner {
             ErrorInner::ThreadpoolBusy => f.write_str("rayon thread-pool too busy or dependency loop detected - aborting before possibility of deadlock"),
@@ -270,6 +299,8 @@ impl fmt::Display for Error {
 }
 
 impl From<Error> for io::Error {
+    #[inline]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Convert the [`Error`] to an [`io::Error`], preserving the original
     /// [`Error`] as the ["inner error"]. Note that this also makes the display
     /// of the error include the context.

@@ -39,6 +39,7 @@ struct OrderedMatcher {
     child_count_stack: Vec<usize>,
 }
 
+#[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
 pub(crate) fn new_ordered_queue<T>(
     stop: Arc<AtomicBool>,
     ordering: Ordering,
@@ -69,11 +70,14 @@ impl<T> OrderedQueue<T>
 where
     T: Send,
 {
+    #[inline]
     pub fn push(&self, ordered: Ordered<T>) -> Result<(), SendError<Ordered<T>>> {
         self.pending_count.fetch_add(1, AtomicOrdering::SeqCst);
         self.sender.send(ordered)
     }
 
+    #[inline]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub fn complete_item(&self) {
         self.pending_count.fetch_sub(1, AtomicOrdering::SeqCst);
     }
@@ -83,6 +87,8 @@ impl<T> Clone for OrderedQueue<T>
 where
     T: Send,
 {
+    #[inline]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn clone(&self) -> Self {
         OrderedQueue {
             sender: self.sender.clone(),
@@ -96,10 +102,12 @@ impl<T> OrderedQueueIter<T>
 where
     T: Send,
 {
+    #[inline(always)]
     fn pending_count(&self) -> usize {
         self.pending_count.load(AtomicOrdering::SeqCst)
     }
 
+    #[inline(always)]
     fn is_stop(&self) -> bool {
         self.stop.load(AtomicOrdering::SeqCst)
     }
@@ -122,6 +130,7 @@ where
         }
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn try_next_strict(&mut self) -> Result<Ordered<T>, TryRecvError> {
         let looking_for = &self.ordered_matcher.looking_for;
 
@@ -183,14 +192,18 @@ where
 }
 
 impl OrderedMatcher {
+    #[inline(always)]
     fn is_none(&self) -> bool {
         self.looking_for.is_empty()
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn decrement_remaining_children(&mut self) {
         *self.child_count_stack.last_mut().unwrap() -= 1;
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn advance_past<T>(&mut self, ordered: &Ordered<T>) {
         self.decrement_remaining_children();
 
@@ -212,6 +225,8 @@ impl OrderedMatcher {
 }
 
 impl Default for OrderedMatcher {
+    #[inline]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn default() -> OrderedMatcher {
         OrderedMatcher {
             looking_for: IndexPath::new(vec![0]),

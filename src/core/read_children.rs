@@ -19,6 +19,8 @@ pub struct ReadChildren<C: ClientState> {
 }
 
 impl<C: ClientState> ReadChildren<C> {
+    #[inline]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn new(path: &Path) -> Self {
         Self {
             path: Arc::from(path),
@@ -27,6 +29,8 @@ impl<C: ClientState> ReadChildren<C> {
         }
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Return the error stored that occurred when reading the directory.
     pub fn error(&self) -> Option<&Error> {
         self.error.as_ref()

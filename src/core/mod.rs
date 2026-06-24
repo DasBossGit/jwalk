@@ -1,5 +1,6 @@
 mod dir_entry;
 mod dir_entry_iter;
+mod dir_entry_iter_ok;
 mod error;
 mod index_path;
 mod ordered;
@@ -23,6 +24,7 @@ use run_context::*;
 
 pub use dir_entry::DirEntry;
 pub use dir_entry_iter::DirEntryIter;
+pub use dir_entry_iter_ok::DirEntryIter as DirEntryIterOk;
 pub use error::Error;
 pub use read_children::ReadChildren;
 pub use read_dir::ReadDir;

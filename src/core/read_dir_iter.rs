@@ -23,6 +23,7 @@ pub enum ReadDirIter<C: ClientState> {
 }
 
 impl<C: ClientState> ReadDirIter<C> {
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn try_new(
         read_dir_specs: Vec<ReadDirSpec<C>>,
         parallelism: Parallelism,
@@ -87,6 +88,7 @@ impl<C: ClientState> ReadDirIter<C> {
 
 impl<C: ClientState> Iterator for ReadDirIter<C> {
     type Item = Result<ReadDir<C>>;
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn next(&mut self) -> Option<Self::Item> {
         match self {
             ReadDirIter::Walk {
@@ -119,6 +121,7 @@ impl<C: ClientState> Iterator for ReadDirIter<C> {
     }
 }
 
+#[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
 fn multi_threaded_walk_dir<C: ClientState>(
     ordered_read_dir_spec: Ordered<ReadDirSpec<C>>,
     run_context: &mut RunContext<C>,

@@ -1,13 +1,15 @@
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
-use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use ::std::fmt::format;
+use criterion::{criterion_group, criterion_main, Criterion};
 use ignore::WalkBuilder;
 use jwalk::{Error, Parallelism, WalkDir, WalkDirGeneric};
 use num_cpus;
 use rayon::prelude::*;
 use std::cmp;
 use std::fs::Metadata;
+use std::hint::black_box;
 use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
@@ -15,11 +17,11 @@ use std::sync::mpsc;
 use walkdir;
 
 fn big_dir() -> PathBuf {
-    std::env::var_os("JWALK_BENCHMARK_DIR")
-        .expect(
-            "the JWALK_BENCHMARK_DIR must be set to the directory to traverse for the benchmark",
-        )
-        .into()
+    /* std::env::var_os("JWALK_BENCHMARK_DIR")
+    .expect(
+        "the JWALK_BENCHMARK_DIR must be set to the directory to traverse for the benchmark",
+    ) */
+    "A:/Programming/Rust/Projects/proc_kill".into()
 }
 
 fn checkout_linux_if_needed() {
@@ -37,32 +39,98 @@ fn checkout_linux_if_needed() {
 }
 
 fn walk_benches(c: &mut Criterion) {
-    checkout_linux_if_needed();
+    /*     checkout_linux_if_needed(); */
+
+    c.bench_function("walkdir (unsorted, 1 thread)", move |b| {
+        b.iter(|| for _ in walkdir::WalkDir::new(big_dir()) {})
+    });
+
+    c.bench_function("jwalk (unsorted, n threads)", |b| {
+        b.iter(|| WalkDir::new(big_dir()).into_iter().for_each(|_| {}))
+    });
+
+    for t in [1, 2, 4, 8, 16, 32] {
+        let pool = ::std::sync::Arc::new(
+            ::rayon::ThreadPoolBuilder::new()
+                .num_threads(t)
+                .build()
+                .expect("failed to build rayon thread pool"),
+        );
+
+        c.bench_function(&format!("jwalk (unsorted, {t} threads)"), |b| {
+            b.iter(|| {
+                WalkDir::new(big_dir())
+                    .parallelism(Parallelism::RayonExistingPool {
+                        pool: pool.clone(),
+                        busy_timeout: None,
+                    })
+                    .into_iter()
+                    .for_each(|_| {})
+            })
+        });
+    }
 
     c.bench_function("rayon (unsorted, n threads)", |b| {
         b.iter(|| black_box(rayon_recursive_descent(big_dir(), None, false)))
     });
 
-    c.bench_function("rayon (unsorted, metadata, n threads)", |b| {
-        b.iter(|| black_box(rayon_recursive_descent(big_dir(), None, true)))
-    });
+    for t in [1, 2, 4, 8, 16, 32] {
+        let pool = ::std::sync::Arc::new(
+            ::rayon::ThreadPoolBuilder::new()
+                .num_threads(t)
+                .build()
+                .expect("failed to build rayon thread pool"),
+        );
 
-    c.bench_function("jwalk (unsorted, n threads)", |b| {
-        b.iter(|| for _ in WalkDir::new(big_dir()) {})
-    });
+        c.bench_function(&format!("rayon (unsorted, {t} threads)"), |b| {
+            pool.install(|| b.iter(|| black_box(rayon_recursive_descent(big_dir(), None, false))))
+        });
+    }
+
+    return;
 
     c.bench_function("jwalk (sorted, n threads)", |b| {
         b.iter(|| for _ in WalkDir::new(big_dir()).sort(true) {})
     });
 
+    c.bench_function("jwalk (unsorted, metadata, n threads)", |b| {
+        b.iter(|| {
+            for _e in WalkDirGeneric::<((), Option<Metadata>)>::new(big_dir())
+                .sort(false)
+                .process_read_dir(|_, _, _, dir_entry_results| {
+                    dir_entry_results.iter_mut().for_each(|dir_entry_result| {
+                        if let Ok(dir_entry) = dir_entry_result {
+                            dir_entry.client_state = dir_entry.metadata().ok();
+                        }
+                    })
+                })
+            {}
+        })
+    });
+
+    c.bench_function("jwalk (unsorted, metadata alt, n threads)", |b| {
+        b.iter(|| {
+            WalkDir::new(big_dir())
+                .into_iter()
+                .filter_map(Result::ok)
+                .for_each(|dir_entry| {
+                    let _ = black_box(dir_entry.metadata());
+                })
+        })
+    });
+
+    let a_static_value: &'static String = Box::leak(Box::new(String::from("a static value")));
+
     c.bench_function("jwalk (sorted, metadata, n threads)", |b| {
         b.iter(|| {
-            for _ in WalkDirGeneric::<((), Option<Result<Metadata, Error>>)>::new(big_dir())
+            for _ in WalkDirGeneric::<((), Option<Metadata>)>::new(big_dir())
                 .sort(true)
                 .process_read_dir(|_, _, _, dir_entry_results| {
                     dir_entry_results.iter_mut().for_each(|dir_entry_result| {
                         if let Ok(dir_entry) = dir_entry_result {
-                            dir_entry.client_state = Some(dir_entry.metadata());
+                            if dir_entry.file_name().to_string_lossy().eq(a_static_value) {
+                                dir_entry.client_state = dir_entry.metadata().ok();
+                            }
                         }
                     })
                 })
@@ -117,6 +185,14 @@ fn walk_benches(c: &mut Criterion) {
                 })
             {}
         })
+    });
+
+    c.bench_function("rayon (unsorted, n threads)", |b| {
+        b.iter(|| black_box(rayon_recursive_descent(big_dir(), None, false)))
+    });
+
+    c.bench_function("rayon (unsorted, metadata, n threads)", |b| {
+        b.iter(|| black_box(rayon_recursive_descent(big_dir(), None, true)))
     });
 
     c.bench_function("ignore (unsorted, n threads)", move |b| {
@@ -258,7 +334,7 @@ fn rayon_recursive_descent(
 
 criterion_group! {
   name = benches;
-  config = Criterion::default().sample_size(10);
+  config = Criterion::default().sample_size(15).warm_up_time(std::time::Duration::from_millis(100)).measurement_time(std::time::Duration::from_secs(10));
   targets = walk_benches
 }
 

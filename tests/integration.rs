@@ -1,3 +1,4 @@
+use ::std::ops::AddAssign;
 use rayon::iter::ParallelIterator;
 use rayon::prelude::*;
 use std::env;
@@ -31,7 +32,9 @@ fn empty() {
 fn empty_follow() {
     for parallelism in parallelism_options() {
         let dir = Dir::tmp();
-        let wd = WalkDir::new(dir.path()).follow_links(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .follow_links(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -71,7 +74,9 @@ fn empty_file_follow() {
         let dir = Dir::tmp();
         dir.touch("a");
 
-        let wd = WalkDir::new(dir.path().join("a")).follow_links(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path().join("a"))
+            .follow_links(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -275,7 +280,9 @@ fn sym_root_file_nofollow() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-symlink-root-file.sh");
 
-        let wd = WalkDir::new(dir.join("a-link")).sort(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.join("a-link"))
+            .sort(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -339,7 +346,9 @@ fn sym_root_dir_nofollow() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-symlink-root-dir.sh");
 
-        let wd = WalkDir::new(dir.join("a-link")).sort(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.join("a-link"))
+            .sort(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -448,7 +457,10 @@ fn sym_file_follow() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-symlink-root-file.sh");
 
-        let wd = WalkDir::new(dir.path()).sort(true).follow_links(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .sort(true)
+            .follow_links(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -520,7 +532,10 @@ fn sym_dir_follow() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-symlink-root-dir.sh");
 
-        let wd = WalkDir::new(dir.path()).follow_links(true).sort(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .follow_links(true)
+            .sort(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -580,7 +595,9 @@ fn sym_loop_detect() {
         dir.mkdirp("a/b/c");
         dir.symlink_dir("a", "a/b/c/a-link");
 
-        let wd = WalkDir::new(dir.path()).follow_links(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .follow_links(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
 
         let (ents, errs) = (r.ents(), r.errs());
@@ -631,7 +648,9 @@ fn sym_file_self_loop_io_error() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-symlink-self-loop.sh");
 
-        let wd = WalkDir::new(dir.path()).follow_links(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .follow_links(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
 
         let (ents, errs) = (r.ents(), r.errs());
@@ -653,7 +672,9 @@ fn sym_dir_self_loop_io_error() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-symlink-self-loop.sh");
 
-        let wd = WalkDir::new(dir.path()).follow_links(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .follow_links(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
 
         let (ents, errs) = (r.ents(), r.errs());
@@ -675,7 +696,10 @@ fn min_depth_1() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-depth-test.sh");
 
-        let wd = WalkDir::new(dir.path()).min_depth(1).sort(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .min_depth(1)
+            .sort(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -689,7 +713,10 @@ fn min_depth_2() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-depth-test.sh");
 
-        let wd = WalkDir::new(dir.path()).min_depth(2).sort(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .min_depth(2)
+            .sort(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -703,7 +730,10 @@ fn max_depth_0() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-depth-test.sh");
 
-        let wd = WalkDir::new(dir.path()).max_depth(0).sort(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .max_depth(0)
+            .sort(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -717,7 +747,10 @@ fn max_depth_1() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-depth-test.sh");
 
-        let wd = WalkDir::new(dir.path()).max_depth(1).sort(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .max_depth(1)
+            .sort(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -731,7 +764,10 @@ fn max_depth_2() {
     for parallelism in parallelism_options() {
         let dir = ReadOnlyDir::from_fixture("make-depth-test.sh");
 
-        let wd = WalkDir::new(dir.path()).max_depth(2).sort(true).parallelism(parallelism);
+        let wd = WalkDir::new(dir.path())
+            .max_depth(2)
+            .sort(true)
+            .parallelism(parallelism);
         let r = dir.run_recursive(wd);
         r.assert_no_errors();
 
@@ -950,7 +986,12 @@ fn combine_with_rayon_no_lockup_2() {
 fn see_hidden_files() {
     for parallelism in parallelism_options() {
         let (test_dir, _temp_dir) = test_dir();
-        let paths = local_paths(WalkDir::new(test_dir).skip_hidden(false).sort(true).parallelism(parallelism));
+        let paths = local_paths(
+            WalkDir::new(test_dir)
+                .skip_hidden(false)
+                .sort(true)
+                .parallelism(parallelism),
+        );
         assert!(paths.contains(&"group 2/.hidden_file.txt (2)".to_string()));
     }
 }
@@ -1138,7 +1179,8 @@ fn pass_readdir_state_with_process_read_dir() {
 fn test_read_linux() {
     for parallelism in parallelism_options() {
         // only run this test if linux_checkout present
-        let linux_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("benches/assets/linux_checkout");
+        let linux_dir =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("benches/assets/linux_checkout");
         if linux_dir.exists() {
             for each in WalkDir::new(&linux_dir).parallelism(parallelism) {
                 let path = each.unwrap().path();
@@ -1146,4 +1188,81 @@ fn test_read_linux() {
             }
         }
     }
+}
+
+#[test]
+#[allow(unused)]
+fn testsintegrationrs3515f0293c4e4cbe987fd610e374c4e3() {
+    fn big_dir() -> PathBuf {
+        "A:/Programming/Rust/crates/jwalk/tests/linux".into()
+    }
+
+    for _ in 0..10000 {
+        WalkDir::new(big_dir()).into_iter().for_each(|_| {})
+    }
+}
+
+#[test]
+#[allow(unused)]
+fn testsintegrationrsdf58c9e3e8de4019bfbd12ff290e2a6e() {
+    static CALL_COUNT_GLOBAL: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+
+    struct Flush(::std::cell::RefCell<usize>);
+
+    impl Flush {
+        fn flush(&self) {
+            let mut count = self.0.borrow_mut();
+            CALL_COUNT_GLOBAL.fetch_add(*count, std::sync::atomic::Ordering::SeqCst);
+            *count = 0;
+        }
+    }
+
+    let pool = ::std::sync::Arc::new(
+        ::rayon::ThreadPoolBuilder::new()
+            .num_threads(2)
+            .build()
+            .unwrap(),
+    );
+    thread_local! {
+        static CALL_COUNT_LOCAL: Flush = Flush(::std::cell::RefCell::new(0));
+    }
+
+    let iter =
+        WalkDirGeneric::<(Option<String>, ())>::new(r"A:\Programming\Rust\crates\jwalk\target\")
+            .sort(true)
+            .parallelism(Parallelism::RayonExistingPool {
+                pool: pool.clone(),
+                busy_timeout: std::time::Duration::from_millis(1).into(),
+            })
+            .process_read_dir(|_depth, path, state, children| {
+                CALL_COUNT_LOCAL.with(|cc| {
+                    cc.0.borrow_mut().add_assign(1);
+                    cc.flush();
+                });
+
+                CALL_COUNT_LOCAL.with(|cc| {});
+            })
+            .into_iter();
+
+    println!(
+        "CALL_COUNT_GLOBAL: {}",
+        CALL_COUNT_GLOBAL.load(std::sync::atomic::Ordering::SeqCst)
+    );
+    /* assert_eq!(
+        iter.map(|e| {
+            let e = e.unwrap();
+            format!(
+                "{} ({})",
+                e.path()
+                    .strip_prefix(r"A:\Programming\Rust\crates\jwalk\target\")
+                    .unwrap()
+                    .to_str()
+                    .unwrap(),
+                e.depth()
+            )
+        })
+        .collect::<Vec<_>>(),
+        vec![" (0)", "group 1 (1)", "group 2 (1)",]
+    ); */
 }

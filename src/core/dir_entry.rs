@@ -71,6 +71,7 @@ impl<C: ClientState> DirEntry<C> {
     }
 
     // Only used for root and when following links.
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn from_path(
         depth: usize,
         path: &Path,
@@ -108,6 +109,8 @@ impl<C: ClientState> DirEntry<C> {
         })
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Return the file type for the file that this entry points to.
     ///
     /// If this is a symbolic link and [`follow_links`] is `true`, then this
@@ -120,6 +123,8 @@ impl<C: ClientState> DirEntry<C> {
         self.file_type
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Return the file name of this entry.
     ///
     /// If this entry has no file name (e.g., `/`), then the full path is
@@ -128,6 +133,8 @@ impl<C: ClientState> DirEntry<C> {
         &self.file_name
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Returns the depth at which this entry was created relative to the root.
     ///
     /// The smallest depth is `0` and always corresponds to the path given
@@ -137,6 +144,8 @@ impl<C: ClientState> DirEntry<C> {
         self.depth
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Path to the file/directory represented by this entry.
     ///
     /// The path is created by joining `parent_path` with `file_name`.
@@ -144,6 +153,8 @@ impl<C: ClientState> DirEntry<C> {
         self.parent_path.join(&self.file_name)
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Returns `true` if and only if this entry was created from a symbolic
     /// link. This is unaffected by the [`follow_links`] setting.
     ///
@@ -158,6 +169,7 @@ impl<C: ClientState> DirEntry<C> {
         self.file_type.is_symlink() || self.follow_link
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Return the metadata for the file that this entry points to.
     ///
     /// This will follow symbolic links if and only if the [`WalkDir`] value
@@ -189,6 +201,8 @@ impl<C: ClientState> DirEntry<C> {
         .map_err(|err| Error::from_entry(self, err))
     }
 
+    #[inline(always)]
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Reference to the path of the directory containing this entry.
     pub fn parent_path(&self) -> &Path {
         &self.parent_path
@@ -211,6 +225,7 @@ impl<C: ClientState> DirEntry<C> {
             })
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn follow_symlink(&self) -> Result<Self> {
         let path = self.path();
         let origins = self.follow_link_ancestors.clone();
@@ -234,7 +249,77 @@ impl<C: ClientState> DirEntry<C> {
 }
 
 impl<C: ClientState> fmt::Debug for DirEntry<C> {
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "DirEntry({:?})", self.path())
     }
 }
+
+impl<C: ClientState> DirEntry<C> {
+    /// Convert this `DirEntry` into an untyped `DirEntry` by erasing the client state types.
+    #[inline(always)]
+    pub fn into_untyped(self) -> DirEntry<((), ())> {
+        DirEntry {
+            read_children: self.read_children.map(|read_children| ReadChildren {
+                path: read_children.path,
+                error: read_children.error,
+                client_read_state: None,
+            }),
+            client_state: (),
+            follow_link: self.follow_link,
+            depth: self.depth,
+            file_name: self.file_name,
+            file_type: self.file_type,
+            parent_path: self.parent_path,
+            follow_link_ancestors: self.follow_link_ancestors,
+        }
+    }
+}
+
+/* impl<ReadDirState, DirEntryState> DirEntry<(ReadDirState, DirEntryState)>
+where
+    (ReadDirState, DirEntryState): ClientState,
+{
+    /// Convert this `DirEntry` into an untyped `DirEntry` by erasing the client state types.
+    #[inline(always)]
+    pub fn into_untyped(self) -> DirEntry<((), ())> {
+        DirEntry {
+            read_children: self.read_children.map(|read_children| ReadChildren {
+                path: read_children.path,
+                error: read_children.error,
+                client_read_state: None,
+            }),
+            client_state: (),
+            follow_link: self.follow_link,
+            depth: self.depth,
+            file_name: self.file_name,
+            file_type: self.file_type,
+            parent_path: self.parent_path,
+            follow_link_ancestors: self.follow_link_ancestors,
+        }
+    }
+} */
+/* impl<DirEntryState> DirEntry<((), DirEntryState)>
+where
+    ((), DirEntryState): ClientState,
+{
+    /// Convert this `DirEntry` into an untyped `DirEntry` by erasing the client state types.
+    #[inline(always)]
+    pub fn into_untyped(self) -> DirEntry<((), ())> {
+        DirEntry {
+            read_children: self.read_children.map(|read_children| ReadChildren {
+                client_read_state: None,
+                path: read_children.path,
+                error: read_children.error,
+            }),
+            client_state: (),
+            follow_link: self.follow_link,
+            depth: self.depth,
+            file_name: self.file_name,
+            file_type: self.file_type,
+            parent_path: self.parent_path,
+            follow_link_ancestors: self.follow_link_ancestors,
+        }
+    }
+}
+ */

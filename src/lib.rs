@@ -124,9 +124,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::core::{ReadDir, ReadDirSpec};
+use crate::core::{DirEntryIterOk, ReadDir, ReadDirSpec};
 
-pub use crate::core::{DirEntry, DirEntryIter, ReadChildren, Error};
+pub use crate::core::{DirEntry, DirEntryIter, Error, ReadChildren};
 pub use rayon;
 
 /// Builder for walking a directory.
@@ -197,6 +197,14 @@ pub enum Parallelism {
         /// in case you know that there is at least one free thread available on the pool.
         busy_timeout: Option<std::time::Duration>,
     },
+    /// Run in existing rayon thread pool
+    RayonExistingPoolRaw {
+        /// The pool to spawn our work onto.
+        pool: *const ThreadPool,
+        /// Similar to [`Parallelism::RayonDefaultPool::busy_timeout`] if `Some`, but can be `None` to skip the deadlock check
+        /// in case you know that there is at least one free thread available on the pool.
+        busy_timeout: Option<std::time::Duration>,
+    },
     /// Run in new rayon thread pool with # threads
     RayonNewPool(usize),
 }
@@ -213,6 +221,7 @@ struct WalkDirOptions<C: ClientState> {
 }
 
 impl<C: ClientState> WalkDirGeneric<C> {
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Create a builder for a recursive directory iterator starting at the file
     /// path root. If root is a directory, then it is the first item yielded by
     /// the iterator. If root is a file, then it is the first and only item
@@ -239,6 +248,7 @@ impl<C: ClientState> WalkDirGeneric<C> {
         }
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Try to create an iterator or fail if the rayon threadpool (in any configuration) is busy.
     pub fn try_into_iter(self) -> Result<DirEntryIter<C>> {
         let iter = self.into_iter();
@@ -249,11 +259,137 @@ impl<C: ClientState> WalkDirGeneric<C> {
         }
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
+    /// Try to create an iterator or fail if the rayon threadpool (in any configuration) is busy.
+    pub fn into_guaranteed_iter(self) -> DirEntryIterOk<C> {
+        let sort = self.options.sort;
+        let max_depth = self.options.max_depth;
+        let min_depth = self.options.min_depth;
+        let parallelism = self.options.parallelism;
+        let skip_hidden = self.options.skip_hidden;
+        let follow_links = self.options.follow_links;
+        let process_read_dir = self.options.process_read_dir.clone();
+        let mut root_read_dir_state = self.options.root_read_dir_state;
+        let follow_link_ancestors = if follow_links {
+            Arc::new(vec![Arc::from(self.root.clone()) as Arc<Path>])
+        } else {
+            Arc::new(vec![])
+        };
+
+        let root_entry = DirEntry::from_path(0, &self.root, false, follow_link_ancestors);
+        let root_parent_path = root_entry
+            .as_ref()
+            .map(|root| root.parent_path().to_owned())
+            .unwrap_or_default();
+        let mut root_entry_results: Vec<std::result::Result<DirEntry<C>, Error>> =
+            vec![process_dir_entry_result(root_entry, follow_links)];
+        if let Some(process_read_dir) = process_read_dir.as_ref() {
+            process_read_dir(
+                None,
+                &root_parent_path,
+                &mut root_read_dir_state,
+                &mut root_entry_results,
+            );
+        }
+
+        DirEntryIterOk::new(
+            root_entry_results,
+            parallelism,
+            min_depth,
+            root_read_dir_state,
+            Arc::new(move |read_dir_spec| {
+                let ReadDirSpec {
+                    path,
+                    depth,
+                    mut client_read_state,
+                    mut follow_link_ancestors,
+                } = read_dir_spec;
+
+                let read_dir_depth = depth;
+                let read_dir_contents_depth = depth + 1;
+
+                if read_dir_contents_depth > max_depth {
+                    return Ok(ReadDir::new(client_read_state, Vec::new()));
+                }
+
+                follow_link_ancestors = if follow_links {
+                    let mut ancestors = Vec::with_capacity(follow_link_ancestors.len() + 1);
+                    ancestors.extend(follow_link_ancestors.iter().cloned());
+                    ancestors.push(path.clone());
+                    Arc::new(ancestors)
+                } else {
+                    follow_link_ancestors
+                };
+
+                let mut dir_entry_results: Vec<_> = fs::read_dir(path.as_ref())
+                    .map_err(|err| Error::from_path(0, path.to_path_buf(), err))?
+                    .filter_map(|dir_entry_result| {
+                        let fs_dir_entry = match dir_entry_result {
+                            Ok(fs_dir_entry) => fs_dir_entry,
+                            Err(err) => {
+                                return Some(Err(Error::from_io(read_dir_contents_depth, err)))
+                            }
+                        };
+
+                        let dir_entry = match DirEntry::from_entry(
+                            read_dir_contents_depth,
+                            path.clone(),
+                            &fs_dir_entry,
+                            follow_link_ancestors.clone(),
+                        ) {
+                            Ok(dir_entry) => dir_entry,
+                            Err(err) => return Some(Err(err)),
+                        };
+
+                        if skip_hidden && is_hidden(&dir_entry.file_name) {
+                            return None;
+                        }
+
+                        Some(process_dir_entry_result(Ok(dir_entry), follow_links))
+                    })
+                    .collect();
+
+                if sort {
+                    dir_entry_results.sort_by(|a, b| match (a, b) {
+                        (Ok(a), Ok(b)) => a.file_name.cmp(&b.file_name),
+                        (Ok(_), Err(_)) => Ordering::Less,
+                        (Err(_), Ok(_)) => Ordering::Greater,
+                        (Err(_), Err(_)) => Ordering::Equal,
+                    });
+                }
+
+                if let Some(process_read_dir) = process_read_dir.as_ref() {
+                    process_read_dir(
+                        Some(read_dir_depth),
+                        path.as_ref(),
+                        &mut client_read_state,
+                        &mut dir_entry_results,
+                    );
+                }
+
+                Ok(ReadDir::new(client_read_state, dir_entry_results))
+            }),
+        )
+    }
+
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
+    /// Try to create an iterator or fail if the rayon threadpool (in any configuration) is busy.
+    pub fn try_into_guaranteed_iter(self) -> Result<DirEntryIterOk<C>> {
+        let iter = self.into_guaranteed_iter();
+        if iter.read_dir_iter.is_none() {
+            Err(Error::busy())
+        } else {
+            Ok(iter)
+        }
+    }
+
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Root path of the walk.
     pub fn root(&self) -> &Path {
         &self.root
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Sort entries by `file_name` per directory. Defaults to `false`. Use
     /// [`process_read_dir`](struct.WalkDirGeneric.html#method.process_read_dir) for custom
     /// sorting or filtering.
@@ -262,12 +398,14 @@ impl<C: ClientState> WalkDirGeneric<C> {
         self
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Skip hidden entries. Enabled by default.
     pub fn skip_hidden(mut self, skip_hidden: bool) -> Self {
         self.options.skip_hidden = skip_hidden;
         self
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Follow symbolic links. By default, this is disabled.
     ///
     /// When `yes` is `true`, symbolic links are followed as if they were normal
@@ -284,6 +422,7 @@ impl<C: ClientState> WalkDirGeneric<C> {
         self
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Set the minimum depth of entries yielded by the iterator.
     ///
     /// The smallest depth is `0` and always corresponds to the path given
@@ -297,6 +436,7 @@ impl<C: ClientState> WalkDirGeneric<C> {
         self
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Set the maximum depth of entries yield by the iterator.
     ///
     /// The smallest depth is `0` and always corresponds to the path given
@@ -322,6 +462,7 @@ impl<C: ClientState> WalkDirGeneric<C> {
         self
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Degree of parallelism to use when performing walk. Defaults to
     /// [`Parallelism::RayonDefaultPool`](enum.Parallelism.html#variant.RayonDefaultPool).
     pub fn parallelism(mut self, parallelism: Parallelism) -> Self {
@@ -329,6 +470,7 @@ impl<C: ClientState> WalkDirGeneric<C> {
         self
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// Initial ClientState::ReadDirState that is passed to
     /// [`process_read_dir`](struct.WalkDirGeneric.html#method.process_read_dir)
     /// when processing root. Defaults to ClientState::ReadDirState::default().
@@ -337,6 +479,7 @@ impl<C: ClientState> WalkDirGeneric<C> {
         self
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     /// A callback function to process (sort/filter/skip/state) each directory
     /// of entries before they are yielded. Modify the given array to
     /// sort/filter entries. Use [`entry.read_children =
@@ -391,6 +534,7 @@ impl<C: ClientState> IntoIterator for WalkDirGeneric<C> {
     type Item = Result<DirEntry<C>>;
     type IntoIter = DirEntryIter<C>;
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn into_iter(self) -> DirEntryIter<C> {
         let sort = self.options.sort;
         let max_depth = self.options.max_depth;
@@ -411,7 +555,8 @@ impl<C: ClientState> IntoIterator for WalkDirGeneric<C> {
             .as_ref()
             .map(|root| root.parent_path().to_owned())
             .unwrap_or_default();
-        let mut root_entry_results = vec![process_dir_entry_result(root_entry, follow_links)];
+        let mut root_entry_results: Vec<std::result::Result<DirEntry<C>, Error>> =
+            vec![process_dir_entry_result(root_entry, follow_links)];
         if let Some(process_read_dir) = process_read_dir.as_ref() {
             process_read_dir(
                 None,
@@ -503,6 +648,7 @@ impl<C: ClientState> IntoIterator for WalkDirGeneric<C> {
 }
 
 impl<C: ClientState> Clone for WalkDirOptions<C> {
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn clone(&self) -> WalkDirOptions<C> {
         WalkDirOptions {
             sort: false,
@@ -518,6 +664,7 @@ impl<C: ClientState> Clone for WalkDirOptions<C> {
 }
 
 impl Parallelism {
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn spawn<OP>(&self, op: OP)
     where
         OP: FnOnce() + Send + 'static,
@@ -537,23 +684,30 @@ impl Parallelism {
                 }
             }
             Parallelism::RayonExistingPool { pool, .. } => pool.spawn(op),
+            Parallelism::RayonExistingPoolRaw { pool, .. } => unsafe {
+                (**pool).spawn(op);
+            },
         }
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn timeout(&self) -> Option<std::time::Duration> {
         match self {
             Parallelism::Serial | Parallelism::RayonNewPool(_) => None,
             Parallelism::RayonDefaultPool { busy_timeout } => Some(*busy_timeout),
             Parallelism::RayonExistingPool { busy_timeout, .. } => *busy_timeout,
+            Parallelism::RayonExistingPoolRaw { busy_timeout, .. } => *busy_timeout,
         }
     }
 }
 
+#[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
+#[inline(always)]
 fn is_hidden(file_name: &OsStr) -> bool {
-    file_name
-        .to_str()
-        .map(|s| s.starts_with('.'))
-        .unwrap_or(false)
+    if file_name.is_empty() {
+        return false;
+    }
+    file_name.as_encoded_bytes()[0] == b'.'
 }
 
 impl<B, E> ClientState for (B, E)

@@ -15,6 +15,7 @@ pub struct DirEntryIter<C: ClientState> {
 }
 
 impl<C: ClientState> DirEntryIter<C> {
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn new(
         root_entry_results: Vec<Result<DirEntry<C>>>,
         parallelism: Parallelism,
@@ -47,6 +48,7 @@ impl<C: ClientState> DirEntryIter<C> {
         }
     }
 
+    #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn push_next_read_dir_results(
         iter: &mut Peekable<ReadDirIter<C>>,
         results: &mut Vec<vec::IntoIter<Result<DirEntry<C>>>>,
