@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::Arc;
+use triomphe::Arc;
 
 use crate::{ClientState, Error};
 
@@ -23,7 +23,11 @@ impl<C: ClientState> ReadChildren<C> {
     #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn new(path: &Path) -> Self {
         Self {
-            path: Arc::from(path),
+            path: {
+                // Path is internally a unsized OsStr, is a Slice, is a Wtf8, is a unsized [u8], so a cast from [u8] to Path is safe.
+                let arc: Arc<[u8]> = Arc::from(path.as_os_str().as_encoded_bytes());
+                unsafe { Arc::from_raw(Arc::into_raw(arc) as *const Path) }
+            },
             error: None,
             client_read_state: None,
         }

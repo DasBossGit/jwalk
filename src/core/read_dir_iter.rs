@@ -1,33 +1,40 @@
-use std::sync::Arc;
+use triomphe::Arc;
 
 use super::*;
 use crate::Result;
 
 /// Client's read dir function.
-pub(crate) type ReadDirCallback<C> =
-    dyn Fn(ReadDirSpec<C>) -> Result<ReadDir<C>> + Send + Sync + 'static;
+pub trait ReadDirCallback<C: ClientState>:
+    Fn(ReadDirSpec<C>) -> Result<ReadDir<C>> + Send + Sync + Clone + 'static
+{
+}
+
+impl<C: ClientState, F> ReadDirCallback<C> for F where
+    F: Fn(ReadDirSpec<C>) -> Result<ReadDir<C>> + Send + Sync + Clone + 'static
+{
+}
 
 /// Result<ReadDir> Iterator.
 ///
 /// Yields ReadDirs (results of fs::read_dir) in order required for recursive
 /// directory traversal. Depending on Walk/ParWalk state these reads might be
 /// computed in parallel.
-pub enum ReadDirIter<C: ClientState> {
+pub enum ReadDirIter<C: ClientState, R: ReadDirCallback<C>> {
     Walk {
         read_dir_spec_stack: Vec<ReadDirSpec<C>>,
-        core_read_dir_callback: Arc<ReadDirCallback<C>>,
+        core_read_dir_callback: R,
     },
     ParWalk {
         read_dir_result_iter: OrderedQueueIter<Result<ReadDir<C>>>,
     },
 }
 
-impl<C: ClientState> ReadDirIter<C> {
+impl<C: ClientState, R: ReadDirCallback<C>> ReadDirIter<C, R> {
     #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn try_new(
         read_dir_specs: Vec<ReadDirSpec<C>>,
         parallelism: Parallelism,
-        core_read_dir_callback: Arc<ReadDirCallback<C>>,
+        core_read_dir_callback: R,
     ) -> Option<Self> {
         if let Parallelism::Serial = parallelism {
             ReadDirIter::Walk {
@@ -68,6 +75,7 @@ impl<C: ClientState> ReadDirIter<C> {
                         return;
                     }
                 }
+                // Run the parallel directory traversal in the thread pool - rayon will manage the tasks as we are currently in the scope of a thread in the pool.
                 read_dir_spec_iter.par_bridge().for_each_with(
                     run_context,
                     |run_context, ordered_read_dir_spec| {
@@ -86,7 +94,7 @@ impl<C: ClientState> ReadDirIter<C> {
     }
 }
 
-impl<C: ClientState> Iterator for ReadDirIter<C> {
+impl<C: ClientState, R: ReadDirCallback<C>> Iterator for ReadDirIter<C, R> {
     type Item = Result<ReadDir<C>>;
     #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn next(&mut self) -> Option<Self::Item> {
@@ -122,9 +130,9 @@ impl<C: ClientState> Iterator for ReadDirIter<C> {
 }
 
 #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
-fn multi_threaded_walk_dir<C: ClientState>(
+fn multi_threaded_walk_dir<C: ClientState, R: ReadDirCallback<C>>(
     ordered_read_dir_spec: Ordered<ReadDirSpec<C>>,
-    run_context: &mut RunContext<C>,
+    run_context: &mut RunContext<C, R>,
 ) {
     let Ordered {
         value: read_dir_spec,

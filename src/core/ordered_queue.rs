@@ -3,11 +3,12 @@
 use crossbeam::channel::{self, Receiver, SendError, Sender, TryRecvError};
 use std::collections::BinaryHeap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
-use std::sync::Arc;
+use triomphe::Arc;
 use std::thread;
 
 use super::*;
 
+/// Ordered queue backed by a channel.
 pub(crate) struct OrderedQueue<T>
 where
     T: Send,
@@ -109,7 +110,7 @@ where
 
     #[inline(always)]
     fn is_stop(&self) -> bool {
-        self.stop.load(AtomicOrdering::SeqCst)
+        self.stop.load(AtomicOrdering::Acquire)
     }
 
     fn try_next_relaxed(&mut self) -> Result<Ordered<T>, TryRecvError> {

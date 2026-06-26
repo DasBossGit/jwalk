@@ -2,7 +2,7 @@ use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::fs::{self, FileType};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use triomphe::Arc;
 
 use crate::{ClientState, Error, ReadChildren, ReadDirSpec, Result};
 
@@ -50,7 +50,12 @@ impl<C: ClientState> DirEntry<C> {
         let file_name = fs_dir_entry.file_name();
         let read_children: Option<ReadChildren<C>> = if file_type.is_dir() {
             Some(ReadChildren {
-                path: Arc::from(parent_path.join(&file_name)),
+                path: {
+                    let path = parent_path.join(&file_name);
+                    // Path is internally a unsized OsStr, is a Slice, is a Wtf8, is a unsized [u8], so a cast from [u8] to Path is safe.
+                    let arc: Arc<[u8]> = Arc::from(path.as_os_str().as_encoded_bytes());
+                    unsafe { Arc::from_raw(Arc::into_raw(arc) as *const Path) }
+                },
                 error: None,
                 client_read_state: None,
             })
@@ -78,18 +83,29 @@ impl<C: ClientState> DirEntry<C> {
         follow_link: bool,
         follow_link_ancestors: Arc<Vec<Arc<Path>>>,
     ) -> Result<Self> {
-        let metadata = if follow_link {
-            fs::metadata(path).map_err(|err| Error::from_path(depth, path.to_owned(), err))?
-        } else {
-            fs::symlink_metadata(path)
-                .map_err(|err| Error::from_path(depth, path.to_owned(), err))?
+        let metadata = {
+            #[cfg(feature = "tracing")]
+            let _span = ::tracy_tracing::span!("DirEntry::from_path::metadata");
+            let m = if follow_link {
+                fs::metadata(path).map_err(|err| Error::from_path(depth, path.to_owned(), err))?
+            } else {
+                fs::symlink_metadata(path)
+                    .map_err(|err| Error::from_path(depth, path.to_owned(), err))?
+            };
+            #[cfg(feature = "tracing")]
+            drop(_span);
+            m
         };
 
         let root_name = path.file_name().unwrap_or(path.as_os_str());
 
         let read_children = if metadata.file_type().is_dir() {
             Some(ReadChildren {
-                path: Arc::from(path),
+                path: {
+                    // Path is internally a unsized OsStr, is a Slice, is a Wtf8, is a unsized [u8], so a cast from [u8] to Path is safe.
+                    let arc: Arc<[u8]> = Arc::from(path.as_os_str().as_encoded_bytes());
+                    unsafe { Arc::from_raw(Arc::into_raw(arc) as *const Path) }
+                },
                 error: None,
                 client_read_state: None,
             })
@@ -101,7 +117,12 @@ impl<C: ClientState> DirEntry<C> {
             depth,
             file_name: root_name.to_owned(),
             file_type: metadata.file_type(),
-            parent_path: Arc::from(path.parent().map(Path::to_path_buf).unwrap_or_default()),
+            parent_path: {
+                let path = path.parent().map(Path::to_path_buf).unwrap_or_default();
+                // Path is internally a unsized OsStr, is a Slice, is a Wtf8, is a unsized [u8], so a cast from [u8] to Path is safe.
+                let arc: Arc<[u8]> = Arc::from(path.as_os_str().as_encoded_bytes());
+                unsafe { Arc::from_raw(Arc::into_raw(arc) as *const Path) }
+            },
             read_children,
             client_state: C::DirEntryState::default(),
             follow_link,
@@ -275,51 +296,3 @@ impl<C: ClientState> DirEntry<C> {
         }
     }
 }
-
-/* impl<ReadDirState, DirEntryState> DirEntry<(ReadDirState, DirEntryState)>
-where
-    (ReadDirState, DirEntryState): ClientState,
-{
-    /// Convert this `DirEntry` into an untyped `DirEntry` by erasing the client state types.
-    #[inline(always)]
-    pub fn into_untyped(self) -> DirEntry<((), ())> {
-        DirEntry {
-            read_children: self.read_children.map(|read_children| ReadChildren {
-                path: read_children.path,
-                error: read_children.error,
-                client_read_state: None,
-            }),
-            client_state: (),
-            follow_link: self.follow_link,
-            depth: self.depth,
-            file_name: self.file_name,
-            file_type: self.file_type,
-            parent_path: self.parent_path,
-            follow_link_ancestors: self.follow_link_ancestors,
-        }
-    }
-} */
-/* impl<DirEntryState> DirEntry<((), DirEntryState)>
-where
-    ((), DirEntryState): ClientState,
-{
-    /// Convert this `DirEntry` into an untyped `DirEntry` by erasing the client state types.
-    #[inline(always)]
-    pub fn into_untyped(self) -> DirEntry<((), ())> {
-        DirEntry {
-            read_children: self.read_children.map(|read_children| ReadChildren {
-                client_read_state: None,
-                path: read_children.path,
-                error: read_children.error,
-            }),
-            client_state: (),
-            follow_link: self.follow_link,
-            depth: self.depth,
-            file_name: self.file_name,
-            file_type: self.file_type,
-            parent_path: self.parent_path,
-            follow_link_ancestors: self.follow_link_ancestors,
-        }
-    }
-}
- */

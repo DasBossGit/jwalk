@@ -6,23 +6,23 @@ use crate::Result;
 /// DirEntry iterator from `WalkDir.into_iter()`.
 ///
 /// Yields entries from recursive traversal of filesystem.
-pub struct DirEntryIter<C: ClientState> {
+pub struct DirEntryIter<C: ClientState, R: ReadDirCallback<C>> {
     min_depth: usize,
     // iterator yielding next ReadDir results when needed
-    pub(crate) read_dir_iter: Option<Peekable<ReadDirIter<C>>>,
+    pub(crate) read_dir_iter: Option<Peekable<ReadDirIter<C, R>>>,
     // stack of ReadDir results, track location in filesystem traversal
     read_dir_results_stack: Vec<vec::IntoIter<Result<DirEntry<C>>>>,
 }
 
-impl<C: ClientState> DirEntryIter<C> {
+impl<C: ClientState, R: ReadDirCallback<C>> DirEntryIter<C, R> {
     #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn new(
         root_entry_results: Vec<Result<DirEntry<C>>>,
         parallelism: Parallelism,
         min_depth: usize,
         root_read_dir_state: C::ReadDirState,
-        core_read_dir_callback: Arc<ReadDirCallback<C>>,
-    ) -> DirEntryIter<C> {
+        core_read_dir_callback: R,
+    ) -> Result<DirEntryIter<C, R>> {
         // 1. Gather read_dir_specs from root level
         let read_dir_specs: Vec<_> = root_entry_results
             .iter()
@@ -35,22 +35,61 @@ impl<C: ClientState> DirEntryIter<C> {
             .collect();
 
         // 2. Init new read_dir_iter from those specs
-        let read_dir_iter =
+        let mut read_dir_iter =
             ReadDirIter::try_new(read_dir_specs, parallelism, core_read_dir_callback)
                 .map(|iter| iter.peekable());
 
-        // 3. Return DirEntryIter that will return initial root entries and then
+        let mut read_dir_results_stack = vec![root_entry_results.into_iter()];
+
+        loop {
+            // 1. Get current read dir results iter from top of stack
+            let Some(top_read_dir_results) = read_dir_results_stack.last_mut() else {
+                break;
+            };
+
+            // 2. If more results in current read dir then process
+            if let Some(dir_entry_result) = top_read_dir_results.next() {
+                // 2.1 Handle error case
+                let mut dir_entry = match dir_entry_result {
+                    Ok(dir_entry) => dir_entry,
+                    Err(err) => return Err(err),
+                };
+                // 2.2 If dir_entry has a read_children means we need to read a new
+                // directory and push those results onto read_dir_results_stack
+                if let Some(ref mut read_children) = dir_entry.read_children {
+                    let iter = match read_dir_iter.as_mut().ok_or_else(Error::busy) {
+                        Ok(iter) => iter,
+                        Err(err) => return Err(err),
+                    };
+                    if let Err(err) =
+                        Self::push_next_read_dir_results(iter, &mut read_dir_results_stack)
+                    {
+                        read_children.error = Some(err);
+                    }
+                }
+
+                if dir_entry.depth >= min_depth {
+                    // 2.3 Finished, return dir_entry
+                    break;
+                }
+            } else {
+                // If no more results in current then pop stack
+                read_dir_results_stack.pop();
+            }
+        }
+
+        // 4. Return DirEntryIter that will return initial root entries and then
         //    fill and process read_dir_iter until complete
-        DirEntryIter {
+        Ok(DirEntryIter {
             min_depth,
             read_dir_iter,
-            read_dir_results_stack: vec![root_entry_results.into_iter()],
-        }
+            read_dir_results_stack,
+        })
     }
 
     #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn push_next_read_dir_results(
-        iter: &mut Peekable<ReadDirIter<C>>,
+        iter: &mut Peekable<ReadDirIter<C, R>>,
         results: &mut Vec<vec::IntoIter<Result<DirEntry<C>>>>,
     ) -> Result<()> {
         // Push next read dir results or return error if read failed
@@ -67,7 +106,7 @@ impl<C: ClientState> DirEntryIter<C> {
     }
 }
 
-impl<C: ClientState> Iterator for DirEntryIter<C> {
+impl<C: ClientState, R: ReadDirCallback<C>> Iterator for DirEntryIter<C, R> {
     type Item = Result<DirEntry<C>>;
     fn next(&mut self) -> Option<Self::Item> {
         loop {

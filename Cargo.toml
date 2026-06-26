@@ -26,6 +26,7 @@
 [dependencies]
     crossbeam = "0.8"
     rayon     = { path = "A:/Programming/Rust/crates/rayon" }
+    triomphe  = "0.1"
 
     tracy-tracing = { default-features = false, features = [
         "broadcast",

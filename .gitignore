@@ -8,7 +8,7 @@
 
 # Lock file (not committed for libraries)
 Cargo.lock
-tests
+#tests
 benches
 examples
 

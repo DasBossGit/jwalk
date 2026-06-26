@@ -1,6 +1,5 @@
 mod dir_entry;
 mod dir_entry_iter;
-mod dir_entry_iter_ok;
 mod error;
 mod index_path;
 mod ordered;
@@ -13,7 +12,6 @@ mod run_context;
 
 use rayon::prelude::*;
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
 use std::vec;
 
 use index_path::*;
@@ -24,10 +22,10 @@ use run_context::*;
 
 pub use dir_entry::DirEntry;
 pub use dir_entry_iter::DirEntryIter;
-pub use dir_entry_iter_ok::DirEntryIter as DirEntryIterOk;
 pub use error::Error;
 pub use read_children::ReadChildren;
 pub use read_dir::ReadDir;
+pub use read_dir_iter::ReadDirCallback;
 pub use read_dir_spec::ReadDirSpec;
 
 use crate::{ClientState, Parallelism};

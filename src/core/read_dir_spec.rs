@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::sync::Arc;
+use triomphe::Arc;
 
 use crate::ClientState;
 

@@ -1,21 +1,21 @@
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
-use std::sync::Arc;
+use triomphe::Arc;
 
 use super::{ClientState, Ordered, OrderedQueue, ReadDir, ReadDirCallback, ReadDirSpec};
 use crate::Result;
 
-pub(crate) struct RunContext<C: ClientState> {
+pub(crate) struct RunContext<C: ClientState, R: ReadDirCallback<C>> {
     pub(crate) stop: Arc<AtomicBool>,
     pub(crate) read_dir_spec_queue: OrderedQueue<ReadDirSpec<C>>,
     pub(crate) read_dir_result_queue: OrderedQueue<Result<ReadDir<C>>>,
-    pub(crate) core_read_dir_callback: Arc<ReadDirCallback<C>>,
+    pub(crate) core_read_dir_callback: R,
 }
 
-impl<C: ClientState> RunContext<C> {
+impl<C: ClientState, R: ReadDirCallback<C>> RunContext<C, R> {
     #[inline]
     #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     pub(crate) fn stop(&self) {
-        self.stop.store(true, AtomicOrdering::SeqCst);
+        self.stop.store(true, AtomicOrdering::Release);
     }
 
     #[inline]
@@ -40,7 +40,7 @@ impl<C: ClientState> RunContext<C> {
     }
 }
 
-impl<C: ClientState> Clone for RunContext<C> {
+impl<C: ClientState, R: ReadDirCallback<C>> Clone for RunContext<C, R> {
     #[inline]
     #[cfg_attr(feature = "tracing", ::tracy_tracing::instrument)]
     fn clone(&self) -> Self {

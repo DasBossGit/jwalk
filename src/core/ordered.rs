@@ -2,6 +2,7 @@ use std::cmp::Ordering;
 
 use super::index_path::IndexPath;
 
+/// Ordered wrapper for values that need to be processed in a specific order.
 pub struct Ordered<T> {
     pub value: T,
     pub index_path: IndexPath,
